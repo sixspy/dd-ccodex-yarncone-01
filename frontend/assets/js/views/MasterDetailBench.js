@@ -15,8 +15,12 @@
         selectedId: null,
         detail: null,
         timeline: [],
+        mount: null,
+        upper: 1000,
+        lower: 1000,
         search: "",
         err: "",
+        msg: "",
         loading: false,
       };
     },
@@ -52,13 +56,55 @@
       },
       async selectLot(id) {
         this.selectedId = id;
+        this.msg = "";
         try {
-          const [d, t] = await Promise.all([YarnApi.getCone(id), YarnApi.getTimeline(id)]);
+          const [d, t, m] = await Promise.all([
+            YarnApi.getCone(id),
+            YarnApi.getTimeline(id),
+            YarnApi.getMount(id),
+          ]);
           this.detail = d;
+          this.mount = m;
           this.timeline = (t.events || []).slice().reverse();
         } catch (e) {
           this.err = e.message;
         }
+      },
+      async mountNow() {
+        this.err = "";
+        this.msg = "";
+        if (!this.selectedId) return;
+        try {
+          await YarnApi.wind(this.selectedId, this.upper, this.lower);
+          this.msg = "已正式上机入米数册";
+        } catch (e) {
+          this.err = e.message;
+        }
+        await this.selectLot(this.selectedId);
+      },
+      async bookShadow() {
+        this.err = "";
+        this.msg = "";
+        if (!this.selectedId) return;
+        try {
+          await YarnApi.bookShadow(this.selectedId, this.upper, this.lower);
+          this.msg = "已记入影子待复测簿，上机栏保持零改";
+        } catch (e) {
+          this.err = e.message;
+        }
+        await this.selectLot(this.selectedId);
+      },
+      async promoteShadow() {
+        this.err = "";
+        this.msg = "";
+        if (!this.selectedId) return;
+        try {
+          await YarnApi.promoteShadow(this.selectedId);
+          this.msg = "复测合格，影账已原子升正";
+        } catch (e) {
+          this.err = e.message;
+        }
+        await this.selectLot(this.selectedId);
       },
       moistureClass(pct) {
         return pct > 7.5 ? "badge badge-warn" : "badge";
@@ -98,7 +144,29 @@
                 <span class="k">络筒闸门</span>
                 <span>{{ detail.winding_gate.allowed ? '可上络筒' : detail.winding_gate.reason }}</span>
               </div>
-              <p class="err" v-if="err">{{ err }}</p>
+              <div class="mount-bar" v-if="mount">
+                <span class="k">上机栏</span>
+                <span :class="mount.mount_allowed ? 'badge' : 'badge badge-warn'">
+                  {{ mount.mount_allowed ? '可上机' : '零改（禁上）' }}
+                </span>
+                <span style="margin-left:8px">{{ mount.reason }}</span>
+              </div>
+              <div class="mount-actions" v-if="mount">
+                <template v-if="mount.mount_allowed">
+                  <button class="btn btn-primary" @click="mountNow">上络筒</button>
+                </template>
+                <template v-else>
+                  <button class="btn btn-primary" disabled>上络筒</button>
+                  <button class="btn" @click="bookShadow">记影子待复测</button>
+                  <button class="btn" style="background:var(--cream-200)"
+                          :disabled="!mount.shadow_retest_pending" @click="promoteShadow">
+                    影账升正
+                  </button>
+                </template>
+                <span class="err" v-if="err">{{ err }}</span>
+                <span style="color:var(--ok)" v-if="msg">{{ msg }}</span>
+              </div>
+              <p class="err" v-if="err && !mount">{{ err }}</p>
             </div>
             <div>
               <div class="panel-head" style="border-radius:8px 8px 0 0">垂直时间线</div>

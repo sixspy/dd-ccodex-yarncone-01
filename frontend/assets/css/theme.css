@@ -327,3 +327,25 @@ table.data th {
     grid-template-columns: 1fr;
   }
 }
+.mount-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--cream-100);
+  font-size: 0.9rem;
+}
+
+.mount-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mount-actions .btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

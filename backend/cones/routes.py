@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from backend.auth import require_user
 from backend.cones import service as cone_svc
@@ -14,6 +14,24 @@ class MetersBody(BaseModel):
     upper_meters: float = Field(gt=0)
     lower_meters: float = Field(gt=0)
     bobbin_aligned: bool = True
+
+
+class WindBody(MetersBody):
+    moisture_pct: float | None = None
+    moisture_source: str | None = None
+
+    @field_validator("moisture_pct", "moisture_source")
+    @classmethod
+    def _reject_borrowed_moisture(cls, value):
+        # 学徒借邻批合格含水顶上：任何含水覆盖字段一律拒收（422）
+        if value is not None:
+            raise ValueError("含水须取自本批实测，不得借邻批顶上")
+        return value
+
+
+class ShadowMountBody(BaseModel):
+    upper_meters: float = Field(gt=0)
+    lower_meters: float = Field(gt=0)
 
 
 class TwistBody(BaseModel):
@@ -73,6 +91,57 @@ def post_meters(lot_id: int, body: MetersBody, request: Request, _user=Depends(r
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{lot_id}/wind")
+def post_wind(lot_id: int, body: WindBody, request: Request, _user=Depends(require_user)):
+    user = require_user(request)
+    try:
+        return cone_svc.record_winding_meters(
+            lot_id,
+            upper_meters=body.upper_meters,
+            lower_meters=body.lower_meters,
+            bobbin_aligned=body.bobbin_aligned,
+            actor=user["display_name"],
+            moisture_override=body.moisture_pct,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/{lot_id}/mount")
+def get_mount(lot_id: int, _user=Depends(require_user)):
+    if not cone_svc.get_lot(lot_id):
+        raise HTTPException(status_code=404, detail="纱批不存在")
+    return cone_svc.mount_lot_view(lot_id)
+
+
+@router.post("/{lot_id}/shadow-mount")
+def post_shadow_mount(
+    lot_id: int, body: ShadowMountBody, request: Request, _user=Depends(require_user)
+):
+    user = require_user(request)
+    try:
+        return cone_svc.book_shadow_mount(
+            lot_id,
+            upper_meters=body.upper_meters,
+            lower_meters=body.lower_meters,
+            actor=user["display_name"],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{lot_id}/promote-shadow")
+def post_promote_shadow(lot_id: int, request: Request, _user=Depends(require_user)):
+    user = require_user(request)
+    try:
+        return cone_svc.promote_shadow_mount(lot_id, actor=user["display_name"])
+    except ValueError as exc:
+        detail = str(exc)
+        # 未复测合格属状态冲突，409；其余 400
+        status = 409 if "未达标" in detail else 400
+        raise HTTPException(status_code=status, detail=detail) from exc
 
 
 @router.patch("/{lot_id}/twist")

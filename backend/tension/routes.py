@@ -47,3 +47,11 @@ def post_reading(body: ReadingBody, _user=Depends(require_user)):
 @router.post("/creel-contention/preview")
 def creel_preview(body: CreelBody, _user=Depends(require_user)):
     return tension_svc.creel_contention_preview(body.creel_id, body.route_a, body.route_b)
+
+
+@router.get("/release-light/{lot_id}")
+def release_light(lot_id: int, _user=Depends(require_user)):
+    try:
+        return tension_svc.release_light(lot_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc

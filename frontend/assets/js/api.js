@@ -84,5 +84,27 @@
         }),
       });
     },
+    wind(id, upper, lower) {
+      return request("/api/cones/" + id + "/wind", {
+        method: "POST",
+        body: JSON.stringify({
+          upper_meters: upper,
+          lower_meters: lower,
+          bobbin_aligned: true,
+        }),
+      });
+    },
+    getMount(id) {
+      return request("/api/cones/" + id + "/mount");
+    },
+    bookShadow(id, upper, lower) {
+      return request("/api/cones/" + id + "/shadow-mount", {
+        method: "POST",
+        body: JSON.stringify({ upper_meters: upper, lower_meters: lower }),
+      });
+    },
+    promoteShadow(id) {
+      return request("/api/cones/" + id + "/promote-shadow", { method: "POST" });
+    },
   };
 })();

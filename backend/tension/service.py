@@ -4,8 +4,10 @@ from __future__ import annotations
 from statistics import mean
 from typing import Any
 
+from backend.cones.service import get_lot
 from backend.db import row_to_dict, session, utc_now
 from backend.pending_cuts import dual_creel_route_contention
+from backend.pending_cuts import moisture_over_limit_blocks_winding
 from backend.pending_cuts import tension_empty_blocks_shift_estimate
 
 
@@ -47,6 +49,24 @@ def creel_contention_preview(creel_id: str, route_a: str, route_b: str) -> dict[
     return dual_creel_route_contention.check(
         {"creel_id": creel_id, "route_a": route_a, "route_b": route_b}
     )
+
+
+def release_light(lot_id: int) -> dict[str, Any]:
+    """张力台放行灯：含水超标批不得亮绿（读库内本批含水）。"""
+    lot = get_lot(lot_id)
+    if not lot:
+        raise ValueError("纱批不存在")
+    check = moisture_over_limit_blocks_winding.check({"lot": lot})
+    blocked = check["status"] != "clear"
+    return {
+        "lot_id": lot_id,
+        "green": not blocked,
+        "color": "teal-danger" if blocked else "teal-ok",
+        "reason": (
+            moisture_over_limit_blocks_winding.RULE_LABEL if blocked else "含水达标"
+        ),
+        "moisture_pct": lot["moisture_pct"],
+    }
 
 
 def tension_stats(lot_id: int) -> dict[str, Any]:

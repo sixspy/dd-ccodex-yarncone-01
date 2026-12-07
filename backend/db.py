@@ -76,6 +76,38 @@ CREATE TABLE IF NOT EXISTS outbound_slips (
     signed_at TEXT,
     released INTEGER NOT NULL DEFAULT 0
 );
+
+-- 正式络筒米数册：上机放行与含水快照绑同一行落账，超标不得插入。
+CREATE TABLE IF NOT EXISTS winding_ledger (
+    id INTEGER PRIMARY KEY,
+    lot_id INTEGER NOT NULL,
+    txn_id TEXT UNIQUE NOT NULL,
+    upper_meters REAL NOT NULL,
+    lower_meters REAL NOT NULL,
+    moisture_pct REAL NOT NULL,
+    moisture_limit_pct REAL NOT NULL,
+    actor TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    FOREIGN KEY (lot_id) REFERENCES yarn_lots(id)
+);
+
+-- 影子待复测簿：超标纱唯一合规落账位，升正前络筒上机栏保持零改。
+CREATE TABLE IF NOT EXISTS shadow_retest (
+    id INTEGER PRIMARY KEY,
+    lot_id INTEGER NOT NULL,
+    shadow_txn_id TEXT UNIQUE NOT NULL,
+    upper_meters REAL NOT NULL,
+    lower_meters REAL NOT NULL,
+    moisture_pct REAL NOT NULL,
+    moisture_limit_pct REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    actor TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    promoted_at TEXT,
+    FOREIGN KEY (lot_id) REFERENCES yarn_lots(id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_winding_ledger_lot ON winding_ledger(lot_id);
 '''
 
 
@@ -94,6 +126,28 @@ def session(path: Path | None = None) -> Iterator[sqlite3.Connection]:
         conn.commit()
     except Exception:
         conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+@contextmanager
+def write_session(path: Path | None = None) -> Iterator[sqlite3.Connection]:
+    """写事务：BEGIN IMMEDIATE 先占写锁，读判定与落账同批串行。
+
+    放行判定（含水快照）与米数入册必须同处一个事务，杜绝两个会话
+    各自读到旧含水后双双写入。
+    """
+    conn = sqlite3.connect(path or db_path(), timeout=30, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.isolation_level = None
+    conn.execute("PRAGMA foreign_keys=ON")
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
         raise
     finally:
         conn.close()
